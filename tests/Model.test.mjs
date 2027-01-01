@@ -19,12 +19,6 @@ test('pushSample garde les 300 derniers sans modifier l’original', () => {
   assert.equal(h.length, 300)
   assert.equal(h[0].t, 0)
 })
-test('spinDuration', () => {
-  assert.equal(M.spinDuration(0), 0)
-  assert.equal(M.spinDuration(2880), 1042)
-  assert.equal(M.spinDuration(100), 4000)
-  assert.equal(M.spinDuration(20000), 400)
-})
 test('gpuState', () => {
   assert.equal(M.gpuState('0', 'suspended'), 'veille')
   assert.equal(M.gpuState('51', 'active'), 'actif')
@@ -168,10 +162,31 @@ test('Panel.qml : aucune animation ne tourne panneau fermé', () => {
   })
 })
 
-test('Panel.qml : dans le panneau ouvert, l’icône tourne à la vitesse du ventilateur', () => {
-  const qml = readFileSync(new URL('../Panel.qml', import.meta.url), 'utf8')
-  const debut = qml.indexOf('id: heroIcon')
-  const hero = qml.slice(debut, qml.indexOf('onRunningChanged', debut))
-  assert.match(hero, /running: root\.opened && \(root\.boosting \|\| root\.spinMs > 0\) && !Style\.reduceMotion/)
-  assert.match(hero, /duration: root\.spinMs > 0 \? root\.spinMs : 900/)
+test('Contenu.qml : les éoliennes ne tournent que panneau ouvert, à la vitesse du ventilateur', () => {
+  const q = readFileSync(new URL('../Contenu.qml', import.meta.url), 'utf8')
+  assert.match(q, /running: contenu\.actif && pales\.tour > 0 && !Style\.reduceMotion/)
+  assert.match(q, /Model\.turbineDuration\(contenu\.mesures\.cpuRpm\)/)
+  assert.match(readFileSync(new URL('../Panel.qml', import.meta.url), 'utf8'), /actif: root\.opened/)
+})
+test('turbineDuration : plus vite quand le ventilateur accélère, arrêt si arrêté ou illisible', () => {
+  assert.equal(M.turbineDuration(0), 0)
+  assert.equal(M.turbineDuration(NaN), 0)
+  assert.ok(M.turbineDuration(5900) < M.turbineDuration(1480))
+  assert.equal(M.turbineDuration(2640), M.turbineDuration(2650))
+})
+test('tempLevel et tempLabel : limites à 80 et 90 °C, lecture ratée', () => {
+  assert.deepEqual([79, 80, 89, 90].map(M.tempLevel), ['normale', 'elevee', 'elevee', 'tres-elevee'])
+  assert.equal(M.tempLevel(NaN), '')
+  assert.equal(M.tempLabel(NaN), 'Température inconnue')
+})
+test('fanText : ce que le pilote donne, sans inventer', () => {
+  assert.equal(M.fanText(2640, 52, true), M.formatRpm(2640) + ' · 52 %')
+  assert.equal(M.fanText(0, 0, true), 'Ventilateur arrêté')
+  assert.equal(M.fanText(NaN, 40, false), '40 %')
+  assert.equal(M.fanText(NaN, NaN, true), '—')
+})
+test('historyRange : étendue de la fenêtre seulement', () => {
+  const h = [{ t: 0, cpuTemp: 99, cpuRpm: 9000 }, { t: 700000, cpuTemp: 54, cpuRpm: 2000 }, { t: 702000, cpuTemp: 63, cpuRpm: 2640 }]
+  assert.deepEqual(plain(M.historyRange(h, 600000)), { temp: '54 à 63 °C', rpm: M.groupThousands(2640) + ' tr/min max' })
+  assert.deepEqual(plain(M.historyRange([], 600000)), { temp: '', rpm: '' })
 })

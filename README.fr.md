@@ -10,10 +10,11 @@ noyau `msi-ec` par sysfs : aucun programme intermédiaire, aucun privilège root
 
 - Température CPU et GPU en direct, vitesse des ventilateurs (pourcentage et tr/min) et
   ventilateur auxiliaire.
-- Historique sur dix minutes de la température CPU et des tr/min.
+- Historique sur dix minutes de la température CPU et des tr/min, avec leur étendue.
+- Indique si la température CPU est normale, élevée (dès 80 °C) ou très élevée (dès 90 °C).
 - Boutons pour le mode des ventilateurs (auto, silencieux, avancé), le Cooler Boost
   (aussi au clic droit sur l'icône de la barre) et le mode de performance (shift mode).
-- Dans le panneau ouvert, l'icône tourne à une vitesse proportionnelle aux tr/min du ventilateur CPU. L'icône de la barre reste fixe : l'animer redessinait l'écran en continu (5 à 7 W mesurés sur batterie).
+- Dans le panneau ouvert, les éoliennes tournent plus vite quand le ventilateur CPU accélère. L'icône de la barre reste fixe : l'animer redessinait l'écran en continu (5 à 7 W mesurés sur batterie).
 - Affiche « GPU absent » si le portable n'a pas de GPU NVIDIA, et « GPU en veille »
   seulement quand le GPU est réellement suspendu.
 - Si une écriture est refusée, le panneau l'indique (par exemple si vous ne vous êtes pas
@@ -49,6 +50,9 @@ La logique du widget (`Model.js`) ne dépend pas de Qt et se teste avec Node :
 ```sh
 node --test tests/
 ```
+
+`tests/apercu.sh travail sortie.png` dessine le panneau hors écran avec des mesures fictives, et
+`tests/apercu.sh essais` essaie ses clics et ses touches.
 
 ## Langue
 

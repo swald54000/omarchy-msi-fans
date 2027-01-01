@@ -37,9 +37,6 @@ Panel {
   readonly property real auxRpm: Model.num(fan3File.value)
   readonly property string gpuState: Model.gpuState(gpuTempFile.value, gpuRuntimeFile.value,
     dgpuChecked ? dgpuAddr : undefined)
-  readonly property bool gpuAsleep: gpuState === "veille"
-  readonly property bool gpuAbsent: gpuState === "absent"
-  readonly property int spinMs: Model.spinDuration(cpuRpm)
   // Statut lu dans sysfs ; les listes available_* (une valeur par ligne) deviennent des
   // chaînes séparées par des espaces, comme l'attend Model.validAction.
   readonly property var status: ({
@@ -50,54 +47,16 @@ Panel {
     cooler_boost: boostFile.value.trim()
   })
   readonly property bool available: fanModeFile.value.trim() !== ""
-  property int cursorIndex: 0
-  property bool cursorActive: false
-
-  readonly property var fanModes: words(status.fan_modes)
-  readonly property var shiftModes: words(status.shift_modes)
   readonly property bool boosting: status.cooler_boost === "on"
-
-  // Chaque bouton sélectionnable, dans l'ordre du panneau, pour la navigation au clavier.
-  readonly property var actions: {
-    var list = []
-    fanModes.forEach(function(m) { list.push({ attr: "fan_mode", value: m }) })
-    list.push({ attr: "cooler_boost", value: boosting ? "off" : "on" })
-    shiftModes.forEach(function(m) { list.push({ attr: "shift_mode", value: m }) })
-    return list
-  }
-
-  readonly property var labels: ({
-    auto: "Auto",
-    silent: "Silencieux",
-    advanced: "Avancé",
-    turbo: "Turbo",
-    comfort: "Confort",
-    eco: "Éco"
-  })
-
-  readonly property var icons: ({
-    auto: "󰁨",
-    silent: "󰖔",
-    advanced: "󰒓",
-    turbo: "󱐋",
-    comfort: "󰾅",
-    eco: "󰌪"
-  })
 
   function words(value) {
     var text = String(value || "").trim()
     return text === "" ? [] : text.split(/\s+/)
   }
 
-  function label(value) {
-    return labels[value] || value
-  }
-
   function spaced(value) {
     return words(value).join(" ")
   }
-
-  function pct(v) { return isFinite(v) ? v + " %" : "—" }
 
   function refresh() {
     [fanModeFile, shiftModeFile, boostFile].forEach(function(f) { f.reload() })
@@ -165,30 +124,12 @@ Panel {
     refresh()
   }
 
-  function actionIndex(attr, value) {
-    for (var i = 0; i < actions.length; ++i) {
-      if (actions[i].attr === attr && (attr === "cooler_boost" || actions[i].value === value)) return i
-    }
-    return -1
-  }
-
-  function moveCursor(delta) {
-    if (actions.length === 0) return
-    cursorIndex = (cursorIndex + delta + actions.length) % actions.length
-  }
-
-  function activateCursor() {
-    var action = actions[cursorIndex]
-    if (action) apply(action.attr, action.value)
-  }
-
   Component.onCompleted: refresh()
 
   onOpenedChanged: {
     if (opened) {
       refresh()
-      cursorActive = false
-      cursorIndex = Math.max(0, actionIndex("fan_mode", status.fan_mode))
+      contenu.reinitialiser()
     }
   }
 
@@ -290,268 +231,26 @@ Panel {
     owner: root
     bar: root.bar
     open: root.opened && root.available
-    focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(400))
-    contentHeight: panel.fittedContentHeight(column.implicitHeight)
+    focusTarget: contenu.capteur
+    contentWidth: panel.fittedContentWidth(Style.space(432))
+    contentHeight: panel.fittedContentHeight(contenu.implicitHeight)
 
-    PanelKeyCatcher {
-      id: keyCatcher
+    Contenu {
+      id: contenu
       anchors.fill: parent
-      onMoveRequested: function(dx, dy) {
-        if (!root.cursorActive) { root.cursorActive = true; return }
-        root.moveCursor(dx !== 0 ? dx : dy)
-      }
-      onActivateRequested: if (root.cursorActive) root.activateCursor()
-      onCloseRequested: root.close()
-      onTabRequested: function(direction) { root.switchPanel(direction) }
-
-      Column {
-        id: column
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        spacing: Style.space(14)
-
-        // ---------- En-tête : icône du ventilateur · titre et état ----------
-        Item {
-          width: parent.width
-          implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight)
-
-          Text {
-            id: heroIcon
-            textFormat: Text.PlainText
-            text: "󰈐"
-            color: root.boosting ? Color.accent : root.bar.foreground
-            font.family: root.bar.fontFamily
-            font.pixelSize: Style.font.display
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-
-            // Tourne à une vitesse proportionnelle aux tr/min réels du ventilateur CPU
-            // (fixe pendant le Cooler Boost si les tr/min sont inconnus).
-            RotationAnimator on rotation {
-              running: root.opened && (root.boosting || root.spinMs > 0) && !Style.reduceMotion
-              from: 0
-              to: 360
-              duration: root.spinMs > 0 ? root.spinMs : 900
-              loops: Animation.Infinite
-              onRunningChanged: if (!running) heroIcon.rotation = 0
-            }
-          }
-
-          Column {
-            id: heroLabels
-            anchors.left: heroIcon.right
-            anchors.leftMargin: Style.space(14)
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(2)
-
-            Text {
-              text: "Ventilateurs"
-              color: root.bar.foreground
-              font.family: root.bar.fontFamily
-              font.pixelSize: Style.font.title
-              font.bold: true
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              text: (root.boosting ? "Cooler Boost actif" : "Mode " + root.label(root.status.fan_mode)
-                + " · " + root.label(root.status.shift_mode)).toUpperCase()
-              color: root.boosting ? Color.accent : Qt.darker(root.bar.foreground, 1.4)
-              font.family: root.bar.fontFamily
-              font.pixelSize: Style.font.caption
-              font.bold: true
-              font.letterSpacing: 1.2
-              elide: Text.ElideRight
-              width: parent.width
-            }
-          }
-        }
-
-        // ---------- Mesures en direct ----------
-        Column {
-          width: parent.width
-          spacing: Style.spacing.labelGap
-
-          InfoPair {
-            label: "CPU"
-            value: Model.formatTemp(root.cpuTemp) + " · " + root.pct(root.cpuSpeed)
-              + (root.feat.rpm ? " · " + Model.formatRpm(root.cpuRpm) : "")
-          }
-          InfoPair {
-            label: "GPU"
-            value: root.gpuAbsent ? "GPU absent"
-              : root.gpuAsleep ? "GPU en veille"
-              : Model.formatTemp(root.gpuTemp) + " · " + root.pct(root.gpuSpeed)
-                + (root.feat.rpm ? " · " + Model.formatRpm(root.gpuRpm) : "")
-          }
-          InfoPair {
-            visible: root.feat.aux
-            label: "Ventilateur auxiliaire"
-            value: Model.formatRpm(root.auxRpm)
-          }
-        }
-
-        // ---------- Historique ----------
-        Column {
-          width: parent.width
-          spacing: Style.space(8)
-          visible: root.feat.rpm
-
-          PanelSectionHeader {
-            text: "10 DERNIÈRES MINUTES · °C CPU / TR/MIN"
-            foreground: root.bar.foreground
-            fontFamily: root.bar.fontFamily
-          }
-
-          HistoryChart {
-            width: parent.width
-            history: root.history
-            rpmScale: Model.rpmScale(root.rpmPeak, root.history)
-            foreground: root.bar.foreground
-            accent: Color.accent
-            fontFamily: root.bar.fontFamily
-          }
-        }
-
-        // ---------- Mode des ventilateurs ----------
-        PanelSeparator { foreground: root.bar.foreground }
-
-        ModeSection {
-          title: "MODE VENTILATEURS"
-          attr: "fan_mode"
-          modes: root.fanModes
-          current: root.status.fan_mode || ""
-        }
-
-        Button {
-          width: parent.width
-          iconText: "󰈐"
-          iconSize: Style.font.title
-          iconSpinning: root.opened && root.boosting && !Style.reduceMotion
-          text: root.boosting ? "Cooler Boost : activé" : "Cooler Boost : désactivé"
-          fontSize: Style.font.bodySmall
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
-          horizontalPadding: Style.spacing.controlPaddingX
-          verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
-          bordered: true
-          active: root.boosting
-          hasCursor: root.cursorActive && root.cursorIndex === root.actionIndex("cooler_boost", "")
-          onClicked: root.apply("cooler_boost", root.boosting ? "off" : "on")
-          onHovered: function(h) {
-            if (h) {
-              root.cursorActive = true
-              root.cursorIndex = root.actionIndex("cooler_boost", "")
-            }
-          }
-        }
-
-        // ---------- Mode de performance (shift) ----------
-        PanelSeparator { foreground: root.bar.foreground }
-
-        ModeSection {
-          title: "PERFORMANCE"
-          attr: "shift_mode"
-          modes: root.shiftModes
-          current: root.status.shift_mode || ""
-        }
-
-        Text {
-          visible: root.writeMessage !== ""
-          width: parent.width
-          textFormat: Text.PlainText
-          text: root.writeMessage
-          wrapMode: Text.WordWrap
-          color: Color.accent
-          font.family: root.bar.fontFamily
-          font.pixelSize: Style.font.bodySmall
-        }
-      }
+      actif: root.opened
+      mesures: ({
+        cpuTemp: root.cpuTemp, cpuSpeed: root.cpuSpeed, cpuRpm: root.cpuRpm,
+        gpuTemp: root.gpuTemp, gpuSpeed: root.gpuSpeed, gpuRpm: root.gpuRpm, gpuState: root.gpuState,
+        auxRpm: root.auxRpm, rpm: root.feat.rpm, aux: root.feat.aux
+      })
+      history: root.history
+      rpmPeak: root.rpmPeak
+      status: root.status
+      message: root.writeMessage
+      onAppliquer: function(attr, value) { root.apply(attr, value) }
+      onFermer: root.close()
+      onTab: function(direction) { root.switchPanel(direction) }
     }
-  }
-
-  component ModeSection: Column {
-    property string title: ""
-    property string attr: ""
-    property var modes: []
-    property string current: ""
-
-    width: parent.width
-    spacing: Style.space(10)
-
-    PanelSectionHeader {
-      text: parent.title
-      foreground: root.bar.foreground
-      fontFamily: root.bar.fontFamily
-    }
-
-    Row {
-      id: modeRow
-      width: parent.width
-      spacing: Style.space(6)
-
-      readonly property string attr: parent.attr
-      readonly property string current: parent.current
-      readonly property real cellWidth: parent.modes.length > 0
-        ? (width - spacing * (parent.modes.length - 1)) / parent.modes.length
-        : 0
-
-      Repeater {
-        model: modeRow.parent.modes
-        Button {
-          required property var modelData
-          readonly property int actionIndex: root.actionIndex(modeRow.attr, String(modelData))
-          width: modeRow.cellWidth
-          iconText: root.icons[modelData] || ""
-          iconSize: Style.font.title
-          text: root.label(String(modelData))
-          fontSize: Style.font.bodySmall
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
-          horizontalPadding: Style.spacing.controlPaddingX
-          verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
-          bordered: true
-          active: modeRow.current === modelData
-          hasCursor: root.cursorActive && root.cursorIndex === actionIndex
-          onClicked: root.apply(modeRow.attr, String(modelData))
-          onHovered: function(h) {
-            if (h) {
-              root.cursorActive = true
-              root.cursorIndex = actionIndex
-            }
-          }
-        }
-      }
-    }
-  }
-
-  component InfoPair: Row {
-    property string label: ""
-    property string value: ""
-
-    width: parent.width
-    spacing: Style.space(8)
-
-    InfoLabel { text: label }
-    Item { width: Math.max(0, parent.width - parent.children[0].implicitWidth - parent.children[2].implicitWidth - parent.spacing * 2); height: 1 }
-    InfoValue { text: value }
-  }
-
-  component InfoLabel: Text {
-    textFormat: Text.PlainText
-    color: root.bar.foreground
-    opacity: 0.6
-    font.family: root.bar.fontFamily
-    font.pixelSize: Style.font.bodySmall
-  }
-
-  component InfoValue: Text {
-    textFormat: Text.PlainText
-    color: root.bar.foreground
-    font.family: root.bar.fontFamily
-    font.pixelSize: Style.font.bodySmall
   }
 }

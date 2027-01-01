@@ -23,12 +23,6 @@ function pushSample(history, sample, max) {
   return next
 }
 
-// Durée d'un tour de l'icône (ms) ; 0 = icône fixe.
-function spinDuration(rpm) {
-  if (!(rpm > 0)) return 0
-  return Math.max(400, Math.min(4000, Math.round(3000000 / rpm)))
-}
-
 // dgpu : adresse PCI du GPU dédié ("" = aucun ; undefined = non précisé).
 function gpuState(tempText, runtimeStatus, dgpu) {
   if (dgpu === "") return "absent"
@@ -121,4 +115,43 @@ function findDgpu(entries) {
 function staticDue(tick, opened, known) {
   if (!opened && known) return false
   return tick % 5 === 0
+}
+
+// Niveau d'une température : limite des processeurs Intel mobiles à 100 °C, donc « élevée » à 20 °C de
+// cette limite et « très élevée » à 10 °C. Vide si la lecture a échoué.
+var TEMP_ELEVEE = 80
+var TEMP_TRES_ELEVEE = 90
+function tempLevel(t) {
+  if (!isFinite(t)) return ""
+  return t >= TEMP_TRES_ELEVEE ? "tres-elevee" : t >= TEMP_ELEVEE ? "elevee" : "normale"
+}
+
+function tempLabel(t) {
+  return { "normale": "Température normale", "elevee": "Température élevée",
+           "tres-elevee": "Température très élevée" }[tempLevel(t)] || "Température inconnue"
+}
+
+// « 2 640 tr/min · 52 % » ; seulement ce que le pilote donne.
+function fanText(rpm, percent, hasRpm) {
+  var p = isFinite(percent) ? percent + " %" : "—"
+  if (!hasRpm) return p
+  if (!isFinite(rpm)) return p
+  return Number(rpm) === 0 ? "Ventilateur arrêté" : formatRpm(rpm) + " · " + p
+}
+
+// Étendue de l'historique affiché : { temp: "54 à 63 °C", rpm: "2 640 tr/min max" }, vide sans mesure.
+function historyRange(history, windowMs) {
+  var h = history || []
+  if (h.length === 0) return { temp: "", rpm: "" }
+  var now = h[h.length - 1].t
+  h = h.filter(function(s) { return now - s.t <= windowMs })
+  var temps = h.map(function(s) { return s.cpuTemp })
+  var min = Math.min.apply(null, temps), max = Math.max.apply(null, temps)
+  return { temp: min === max ? min + " °C" : min + " à " + max + " °C",
+           rpm: groupThousands(Math.max.apply(null, h.map(function(s) { return s.cpuRpm }))) + " tr/min max" }
+}
+
+// Durée d'un tour d'éolienne (ms), par pas de 250 pour que chaque mesure ne relance pas l'animation ; 0 = arrêt.
+function turbineDuration(rpm) {
+  return rpm > 0 ? Math.max(1250, Math.min(12000, Math.round(9000000 / rpm / 250) * 250)) : 0
 }

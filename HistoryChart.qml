@@ -1,75 +1,66 @@
 import QtQuick
 import qs.Commons
 
-// Historique des 10 dernières minutes : température CPU (ligne, axe gauche 30–100 °C)
-// et tr/min du ventilateur CPU (aire, axe droit 0–rpmScale).
+// Historique des 10 dernières minutes : température CPU (ligne) au-dessus de la vitesse du
+// ventilateur CPU (aire, en bas). Les valeurs extrêmes sont écrites dans le titre du graphique.
 Canvas {
   id: chart
 
   property var history: []          // [{ t: ms, cpuTemp: °C, cpuRpm: tr/min }]
   property real rpmScale: 6000
-  property color foreground: "white"
-  property color accent: "cyan"
-  property string fontFamily: ""
+  property color ligne: "cyan"
+  property color aire: "blue"
 
   readonly property real windowMs: 600000
-  readonly property real tMin: 30
+  readonly property real tMin: 20
   readonly property real tMax: 100
 
-  implicitHeight: Style.space(90)
+  implicitHeight: Style.space(64)
   antialiasing: true
 
   onHistoryChanged: requestPaint()
   onRpmScaleChanged: requestPaint()
-  onForegroundChanged: requestPaint()
+  onLigneChanged: requestPaint()
+  onAireChanged: requestPaint()
   onWidthChanged: requestPaint()
   onHeightChanged: requestPaint()
 
   onPaint: {
     var ctx = getContext("2d")
-    var px = Style.font.caption
-    var left = px * 2.6, right = px * 3.2, top = 4, bottom = px * 1.6
-    var w = width - left - right, h = height - top - bottom
-    var now = history.length > 0 ? history[history.length - 1].t : 0
-    var x = function(t) { return left + (1 - (now - t) / windowMs) * w }
-    var yTemp = function(c) { return top + h - (Math.max(tMin, Math.min(tMax, c)) - tMin) / (tMax - tMin) * h }
-    var yRpm = function(r) { return top + h - Math.max(0, Math.min(rpmScale, r)) / rpmScale * h }
-
     ctx.reset()
-    ctx.font = px + "px \"" + fontFamily + "\""
-    ctx.lineWidth = 1
-    ctx.strokeStyle = Qt.rgba(foreground.r, foreground.g, foreground.b, 0.15)
-    ctx.strokeRect(left, top, w, h)
-    ctx.fillStyle = Qt.rgba(foreground.r, foreground.g, foreground.b, 0.6)
-    ctx.textAlign = "right"
-    ctx.fillText(tMax + "°", left - 4, top + px)
-    ctx.fillText(tMin + "°", left - 4, top + h)
-    ctx.textAlign = "left"
-    ctx.fillText(Math.round(rpmScale / 1000) + "k", left + w + 4, top + px)
-    ctx.fillText("0", left + w + 4, top + h)
-    ctx.textAlign = "center"
-    ctx.fillText("−10 min", left + px * 2, height - 2)
-    ctx.fillText("maintenant", left + w - px * 3, height - 2)
-
     if (history.length < 2) return
-
+    var r = Style.space(4), w = width - r, h = height
+    var now = history[history.length - 1].t
     var visible = history.filter(function(p) { return now - p.t <= windowMs })
+    var x = function(t) { return (1 - (now - t) / windowMs) * w }
+    var yTemp = function(c) { return h - r - (Math.max(tMin, Math.min(tMax, c)) - tMin) / (tMax - tMin) * (h - r * 2) }
+    var yRpm = function(v) { return h - Math.max(0, Math.min(rpmScale, v)) / rpmScale * h * 0.6 }
+    var dernier = visible[visible.length - 1]
 
-    ctx.fillStyle = Qt.rgba(accent.r, accent.g, accent.b, 0.25)
+    var fond = ctx.createLinearGradient(0, h * 0.4, 0, h)
+    fond.addColorStop(0, Qt.rgba(aire.r, aire.g, aire.b, 0.42))
+    fond.addColorStop(1, Qt.rgba(aire.r, aire.g, aire.b, 0.05))
+    ctx.fillStyle = fond
     ctx.beginPath()
-    ctx.moveTo(x(visible[0].t), top + h)
+    ctx.moveTo(x(visible[0].t), h)
     visible.forEach(function(p) { ctx.lineTo(x(p.t), yRpm(p.cpuRpm)) })
-    ctx.lineTo(x(visible[visible.length - 1].t), top + h)
+    ctx.lineTo(x(dernier.t), h)
     ctx.closePath()
     ctx.fill()
 
-    ctx.lineWidth = 2
-    ctx.strokeStyle = foreground
+    ctx.lineWidth = Style.space(2)
+    ctx.lineJoin = "round"
+    ctx.lineCap = "round"
+    ctx.strokeStyle = ligne
     ctx.beginPath()
     visible.forEach(function(p, i) {
       if (i === 0) ctx.moveTo(x(p.t), yTemp(p.cpuTemp))
       else ctx.lineTo(x(p.t), yTemp(p.cpuTemp))
     })
     ctx.stroke()
+    ctx.fillStyle = ligne
+    ctx.beginPath()
+    ctx.arc(x(dernier.t), yTemp(dernier.cpuTemp), r, 0, Math.PI * 2)
+    ctx.fill()
   }
 }
